@@ -766,6 +766,29 @@ page does: a new address, and nothing of the old one's sessions, contacts, group
 settings or paired phones. Whoever holds a board can read everything it keeps, over USB, so wipe a
 board before it changes hands.
 
+## Inside another firmware
+
+The node can also run inside another firmware rather than as one: on a T-Deck whose screen,
+keyboard and trackball belong to a messaging application, say. [`hosted/tern_node/`](hosted/tern_node/)
+is the node as an ESP-IDF component, and [`include/tern_node.h`](hosted/tern_node/include/tern_node.h)
+is all the application sees:
+
+- **`tern_node_run()`** runs the node on a task of the application's (12 KB of stack at least).
+- **`tern_node_link_*()`** is the application's link to it. The application speaks the companion
+  protocol over it as a phone does over Bluetooth, but through two queues in memory.
+- **What the node leaves alone:** it draws nothing and reads no keys. A press of the board's
+  button is not its ping or its OFF.
+- **What the node still owns:** the radio and its bus, joining the bus if the application brought
+  it up first. Also the USB console's companion stream and Bluetooth.
+- **Its own NVS partition** (`CONFIG_TERN_HOSTED_NVS_PARTITION`, `tern_nvs` by default). A WIPE
+  erases all of that partition and none of the application's.
+- **No firmware updates:** the node offers none over the link, since an image of its own would
+  replace the application's. A client's OFF and RESTART still turn off or restart the whole chip.
+
+[`hosted/example/`](hosted/example/) is the smallest firmware that hosts one. It starts the node,
+connects, and checks that a HELLO is answered with INFO. CI builds it, and on a T-Deck it prints
+its checks.
+
 ## How it is put together
 
 | File | |

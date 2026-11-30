@@ -96,8 +96,17 @@
 
 /* The connections: where a frame came from, and where one goes. The third is the board's own:
  * what is typed at its console is asked of the link as a client would ask it, so that a group
- * made there is made as one made from a phone is. */
-enum { LINK_SERIAL, LINK_BLE, LINK_BOARD, LINK_CONNS };
+ * made there is made as one made from a phone is. A hosted node (TERN_LINK_APP) has a fourth, the
+ * application around it, which is a client like the others over an in-memory link. */
+enum {
+    LINK_SERIAL,
+    LINK_BLE,
+    LINK_BOARD,
+#if TERN_LINK_APP
+    LINK_APP,
+#endif
+    LINK_CONNS
+};
 
 /* An owner's requests over the mesh (draft/managing.md) are answered on the board's own connection,
  * borrowed while link_manage() reads one: that connection never syncs, so nothing of it but a few

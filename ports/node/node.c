@@ -58,6 +58,9 @@
 #include <string.h>
 
 #include "ble.h"
+#if TERN_LINK_APP
+#include "app_link.h"
+#endif
 #include "board.h"
 #include "crumb.h"
 #include "demo.h"
@@ -2843,6 +2846,12 @@ static void link_out(void *ctx, unsigned conn, const uint8_t *frame, size_t len)
         ble_send(frame, len);
         return;
     }
+#if TERN_LINK_APP
+    if (conn == LINK_APP) {
+        app_link_out(frame, len);
+        return;
+    }
+#endif
     size_t n = tern_companion_wrap(frame, len, wrapped);
     fflush(stdout);
     if (n != 0) {
@@ -4338,6 +4347,30 @@ static void poll_ble(void) {
     }
 }
 
+#if TERN_LINK_APP
+/* The hosted application's link (app_link.h): a client over an in-memory link, with no lapse - it
+ * goes only when it says so - and no MTU, as a byte stream has none. */
+static void poll_app(void) {
+    static struct app_link_event e;
+    while (app_link_poll(&e)) {
+        switch (e.kind) {
+        case APP_LINK_OPEN:
+            link_open(&companion, LINK_APP, 0, 0);
+            printf("app: connected\n");
+            break;
+        case APP_LINK_FRAME:
+            link_receive(&companion, LINK_APP, board_now(), e.frame, e.len);
+            restart_if_due();
+            break;
+        case APP_LINK_CLOSE:
+            link_close(&companion, LINK_APP);
+            printf("app: the application went\n");
+            break;
+        }
+    }
+}
+#endif
+
 static void poll_console(void) {
     pair_window_poll();
     static const struct tern_companion_sink sink = {NULL, console_frame, console_text};
@@ -5131,6 +5164,11 @@ static void screen_hold(void) {
  * a press sends a ping, as it did before there was one. Held on past OFF_WARN_MS, whatever it
  * began as, it counts down to turning the board off at OFF_MS; let go before, and it does not. */
 static void poll_button(void) {
+#if TERN_HOSTED
+    /* Hosted, the button is the application's - the T-Deck's is its trackball's press - so a press
+     * is not the node's ping, nor its pairing window, nor its OFF. */
+    return;
+#endif
     static bool was, held, waking;
     static tern_time down, last;
     tern_time now = board_now();
@@ -5450,7 +5488,12 @@ void node_main(void) {
 
     /* The screen first, so that if the board cannot start it can say why. */
     start_info.version = CONFIG_TERN_VERSION;
+#if TERN_HOSTED
+    /* Hosted, the screen is the application's: the node draws nothing, and does not start it. */
+    have_screen = false;
+#else
     have_screen = board_screen_init();
+#endif
     if (have_screen) {
         display_init(&screen);
 #if TERN_COLOUR
@@ -5882,6 +5925,9 @@ void node_main(void) {
         poll_console();
         crumb_at(cr, CRUMB_BLE);
         poll_ble();
+#if TERN_LINK_APP
+        poll_app();
+#endif
         crumb_at(cr, CRUMB_BUTTON);
         poll_button();
 #if TERN_KEYBOARD

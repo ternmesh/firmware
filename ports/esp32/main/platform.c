@@ -24,18 +24,39 @@
 /* The node's platform on an ESP32 (../../node/platform.h): NVS for what it saves, the chip's
  * generator, ESP-IDF's two firmware slots, and FreeRTOS. */
 
+/* Hosted (tern_node.h), the application around the node owns app_main() and starts the node on a
+ * task of its own. */
+#if !CONFIG_TERN_HOSTED
 void app_main(void) { node_main(); }
+#endif
 
 /* --- Storage: one NVS namespace --------------------------------------------------------------- */
 
 #define NAMESPACE "tern"
+
+/* Hosted, the node keeps an NVS partition of its own (CONFIG_TERN_HOSTED_NVS_PARTITION) rather than
+ * sharing the default one with the application: so that a WIPE can still erase every byte of what
+ * it kept, as it does in its own firmware, without erasing the application's settings too, and so
+ * that the room it budgets messages against is room only it uses. In its own firmware the
+ * partition is the default one, opened as it always was. */
+#if CONFIG_TERN_HOSTED
+#define PARTITION CONFIG_TERN_HOSTED_NVS_PARTITION
+#define store_flash_init() nvs_flash_init_partition(PARTITION)
+#define store_flash_deinit() nvs_flash_deinit_partition(PARTITION)
+#define store_flash_erase() nvs_flash_erase_partition(PARTITION)
+#else
+#define PARTITION NVS_DEFAULT_PART_NAME
+#define store_flash_init() nvs_flash_init()
+#define store_flash_deinit() nvs_flash_deinit()
+#define store_flash_erase() nvs_flash_erase()
+#endif
 
 const char *plat_error_name(int code) { return esp_err_to_name(code); }
 
 bool plat_store_load(const char *key, void *buf, size_t len) {
     nvs_handle_t h;
     size_t got = len;
-    if (nvs_open(NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return false;
     }
     bool ok = nvs_get_blob(h, key, buf, &got) == ESP_OK && got == len;
@@ -45,7 +66,7 @@ bool plat_store_load(const char *key, void *buf, size_t len) {
 
 bool plat_store_save(const char *key, const void *buf, size_t len) {
     nvs_handle_t h;
-    if (nvs_open(NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return false;
     }
     bool ok = nvs_set_blob(h, key, buf, len) == ESP_OK && nvs_commit(h) == ESP_OK;
@@ -56,7 +77,7 @@ bool plat_store_save(const char *key, const void *buf, size_t len) {
 bool plat_store_has(const char *key) {
     nvs_handle_t h;
     size_t len = 0;
-    if (nvs_open(NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return false;
     }
     bool ok = nvs_get_blob(h, key, NULL, &len) == ESP_OK;
@@ -67,7 +88,7 @@ bool plat_store_has(const char *key) {
 size_t plat_store_read(const char *key, void *buf, size_t cap) {
     nvs_handle_t h;
     size_t len = cap;
-    if (nvs_open(NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return 0;
     }
     bool ok = nvs_get_blob(h, key, buf, &len) == ESP_OK;
@@ -87,17 +108,17 @@ static esp_err_t erase_storage(esp_err_t e, const char *keep) {
     bool had = false;
     if (e == ESP_OK && keep != NULL) {
         nvs_handle_t h;
-        if (nvs_open(NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
             had = nvs_get_blob(h, keep, kept, &kept_len) == ESP_OK;
             nvs_close(h);
         }
     }
     if (e == ESP_OK) {
-        (void)nvs_flash_deinit();
+        (void)store_flash_deinit();
     }
-    e = nvs_flash_erase();
+    e = store_flash_erase();
     if (e == ESP_OK) {
-        e = nvs_flash_init();
+        e = store_flash_init();
     }
     if (e == ESP_OK && had && !plat_store_save(keep, kept, kept_len)) {
         e = ESP_FAIL; /* not starting with it forgotten */
@@ -106,7 +127,7 @@ static esp_err_t erase_storage(esp_err_t e, const char *keep) {
 }
 
 enum plat_store_start plat_store_start(bool erase, const char *keep, int *code) {
-    esp_err_t e = nvs_flash_init();
+    esp_err_t e = store_flash_init();
     if (erase) {
         e = erase_storage(e, keep);
         *code = e;
@@ -145,7 +166,7 @@ size_t plat_message_load(size_t place, uint8_t *buf, size_t cap) {
     char key[8];
     size_t len = cap;
     snprintf(key, sizeof key, "m%02u", (unsigned)place);
-    if (nvs_open(NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return 0;
     }
     bool ok = nvs_get_blob(h, key, buf, &len) == ESP_OK;
@@ -159,7 +180,7 @@ enum link_saved plat_message_save(size_t place, const uint8_t *buf, size_t len) 
     nvs_stats_t stats;
     char key[8];
     snprintf(key, sizeof key, "m%02u", (unsigned)place);
-    if (nvs_open(NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return LINK_NOT_SAVED;
     }
     unsigned others = 0;
@@ -173,7 +194,7 @@ enum link_saved plat_message_save(size_t place, const uint8_t *buf, size_t len) 
         if (e == ESP_ERR_NVS_NOT_FOUND) {
             e = ESP_OK;
         }
-    } else if (nvs_get_stats(NULL, &stats) != ESP_OK) {
+    } else if (nvs_get_stats(PARTITION, &stats) != ESP_OK) {
         e = ESP_FAIL;
     } else if (others + entries_for(len) > MESSAGE_ENTRIES ||
                stats.available_entries < MESSAGE_SPARE + entries_for(len)) {
@@ -194,7 +215,7 @@ enum link_saved plat_message_save(size_t place, const uint8_t *buf, size_t len) 
 bool plat_store_save_if_room(const char *key, const void *buf, size_t len) {
     nvs_handle_t h;
     nvs_stats_t stats;
-    if (nvs_open(NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return false;
     }
     esp_err_t e;
@@ -203,7 +224,7 @@ bool plat_store_save_if_room(const char *key, const void *buf, size_t len) {
         if (e == ESP_ERR_NVS_NOT_FOUND) {
             e = ESP_OK;
         }
-    } else if (nvs_get_stats(NULL, &stats) != ESP_OK ||
+    } else if (nvs_get_stats(PARTITION, &stats) != ESP_OK ||
                stats.available_entries < MESSAGE_SPARE + entries_for(len)) {
         e = ESP_ERR_NVS_NOT_ENOUGH_SPACE;
     } else {
@@ -218,7 +239,7 @@ bool plat_state_load(size_t place, uint64_t *state) {
     nvs_handle_t h;
     char key[8];
     snprintf(key, sizeof key, "s%02u", (unsigned)place);
-    if (nvs_open(NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
         return false;
     }
     bool ok = nvs_get_u64(h, key, state) == ESP_OK;
@@ -230,7 +251,7 @@ bool plat_state_save(size_t place, uint64_t state) {
     nvs_handle_t h;
     char key[8];
     snprintf(key, sizeof key, "s%02u", (unsigned)place);
-    if (nvs_open(NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+    if (nvs_open_from_partition(PARTITION, NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         return false;
     }
     bool ok = nvs_set_u64(h, key, state) == ESP_OK && nvs_commit(h) == ESP_OK;
@@ -240,7 +261,7 @@ bool plat_state_save(size_t place, uint64_t state) {
 
 bool plat_store_usage(unsigned *used, unsigned *total, unsigned *spare) {
     nvs_stats_t stored;
-    if (nvs_get_stats(NULL, &stored) != ESP_OK) {
+    if (nvs_get_stats(PARTITION, &stored) != ESP_OK) {
         return false;
     }
     *used = (unsigned)stored.used_entries;
@@ -324,8 +345,14 @@ static esp_ota_handle_t update_handle;
 static bool update_open;
 
 uint32_t plat_update_room(void) {
+#if CONFIG_TERN_HOSTED
+    /* Hosted, the image in the slots is the application's: an update of the node's own would
+     * replace it, so the node offers none (tern_node.h). */
+    return 0;
+#else
     const esp_partition_t *spare = esp_ota_get_next_update_partition(NULL);
     return spare != NULL ? spare->size : 0;
+#endif
 }
 
 uint8_t plat_update_how(void) {

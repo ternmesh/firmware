@@ -135,6 +135,22 @@ jobs:
           path: ports/esp32/release/
           if-no-files-found: error
 
+  # The node as a component of another firmware (ports/esp32/hosted/tern_node), built the way an
+  # application builds it: hosted/example starts it on a task and talks to it over the in-memory
+  # link. On a T-Deck the example checks that a HELLO is answered; here it is built, so the hosted
+  # build - no app_main, no screen, keys or button, its own NVS partition - stays one that compiles.
+  esp32-hosted:
+    name: build (hosted node, esp-idf)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32s3
+          path: ports/esp32/hosted/example
+
   # The nRF52840 port, built with Zephyr in a west workspace its manifest pins (ports/nrf52/west.yml),
   # the way a release builds it: for each board, an image for each region, kept with the run. A
   # board added to ports/nrf52/release.sh is added here too.
