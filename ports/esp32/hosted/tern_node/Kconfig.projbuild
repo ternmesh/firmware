@@ -1,0 +1,22 @@
+# The node's own settings - its board, above all - as the firmware of its own has them, and the two
+# that only a hosted node has.
+rsource "../../main/Kconfig.projbuild"
+
+menu "Tern node, hosted"
+
+    config TERN_HOSTED_COMPONENT
+        bool
+        default y
+        select TERN_HOSTED
+
+    config TERN_HOSTED_NVS_PARTITION
+        string "NVS partition the node keeps its state in"
+        default "tern_nvs"
+        help
+            A partition of its own, of type data and subtype nvs, in the application's partition
+            table: so that a WIPE erases every byte of what the node kept and nothing of the
+            application's, and so the room the node budgets its messages against is its own. 24 KB
+            is what the node's own firmware gives it. NimBLE's bonds are in the default NVS
+            partition, which the application initialises.
+
+endmenu

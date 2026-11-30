@@ -184,8 +184,15 @@ static int bus_start(void) {
     /* 8 MHz: the SX1262 takes 16, an SX127x 10 (their datasheets' SPI timing). */
     spi_device_interface_config_t dev = {
         .clock_speed_hz = 8 * 1000 * 1000, .mode = 0, .spics_io_num = B->lora.nss, .queue_size = 1};
-    if (spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK ||
-        spi_bus_add_device(SPI2_HOST, &dev, &spi) != ESP_OK) {
+    esp_err_t e = spi_bus_initialize(SPI2_HOST, &bus, SPI_DMA_CH_AUTO);
+#if TERN_HOSTED
+    /* Hosted, the application may have brought the bus up first - on the T-Deck its panel is on
+     * the radio's bus - and the radio joins it as one more device. */
+    if (e == ESP_ERR_INVALID_STATE) {
+        e = ESP_OK;
+    }
+#endif
+    if (e != ESP_OK || spi_bus_add_device(SPI2_HOST, &dev, &spi) != ESP_OK) {
         return TERN_EIO;
     }
     up = true;
